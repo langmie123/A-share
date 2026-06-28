@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>股票新闻与短线精灵</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://unpkg.com/element-plus/dist/index.full.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #f5f7fa;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        }
+        .header {
+            background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%);
+            color: white;
+            padding: 20px 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .header h1 { margin: 0; font-size: 24px; font-weight: 500; }
+        .header p { margin: 5px 0 0 0; font-size: 14px; opacity: 0.8; }
+        .main-container {
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .price-up { color: #f56c6c; font-weight: bold; }
+        .price-down { color: #67c23a; font-weight: bold; }
+        .price-flat { color: #909399; }
+        .anomaly-high {
+            background: #fef0f0;
+            border-left: 4px solid #f56c6c;
+            padding: 8px;
+            margin-bottom: 5px;
+            font-size: 12px;
+            border-radius: 4px;
+        }
+        .anomaly-medium {
+            background: #fdf6ec;
+            border-left: 4px solid #e6a23c;
+            padding: 8px;
+            margin-bottom: 5px;
+            font-size: 12px;
+            border-radius: 4px;
+        }
+        .realtime-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 15px;
+        }
+        .stock-card {
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .stock-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .stock-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+        }
+        .stock-info {
+            font-size: 14px;
+            line-height: 2;
+        }
+        .stock-info-row {
+            display: flex;
+            justify-content: space-between;
+        }
+        .monitor-status-running {
+            background: #67c23a;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+        }
+        .monitor-status-stopped {
+            background: #909399;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+        .status-dot.running {
+            background: #67c23a;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .time-display {
+            font-size: 12px;
+            color: #909399;
+        }
+        .news-item {
+            padding: 12px;
+            border-bottom: 1px solid #ebeef5;
+        }
+        .news-item:last-child { border-bottom: none; }
+        .news-title {
+            color: #303133;
+            font-size: 14px;
+            margin-bottom: 5px;
+        }
+        .news-meta {
+            font-size: 12px;
+            color: #909399;
+        }
+        .news-meta a { color: #1a73e8; text-decoration: none; margin-left: 10px; }
+        .section-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #909399;
+        }
+        .stock-group-title {
+            color: #1a73e8;
+            margin: 15px 0 10px 0;
+            font-size: 16px;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="header">
+            <h1>股票新闻与短线精灵</h1>
+            <p>实时监控自选股票异动 · 自动推送重要新闻</p>
+        </div>
+
+        <div class="main-container">
+            <el-card style="margin-bottom: 20px;">
+                <template #header>
+                    <div class="section-title">
+                        <span>操作面板</span>
+                        <span :class="monitorStatus ? 'monitor-status-running' : 'monitor-status-stopped'">
+                            <span style="margin-right: 4px; font-weight: bold;">{{ monitorStatus ? '√' : '✕' }}</span>
+                            {{ monitorStatus ? '监控运行中' : '监控已停止' }}
+                        </span>
+                    </div>
+                </template>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <el-button type="primary" @click="fetchNews">获取新闻</el-button>
+                    <el-button type="success" @click="fetchRealtime">获取实时行情</el-button>
+                    <el-button type="warning" @click="toggleMonitor">
+                        {{ monitorStatus ? '停止监控' : '启动监控' }}
+                    </el-button>
+                    <el-button @click="clearAnomalies">清空异动记录</el-button>
+                </div>
+            </el-card>
+
+            <el-card style="margin-bottom: 20px;">
+                <template #header>
+                    <div class="section-title">
+                        <span>实时行情</span>
+                        <span class="time-display">更新时间: {{ lastUpdateTime }}</span>
+                    </div>
+                </template>
+                <div class="realtime-grid">
+                    <div 
+                        v-for="(data, name) in realtimeData" 
+                        :key="name" 
+                        class="stock-card"
+                    >
+                        <el-card>
+                            <template #header>
+                                <div class="stock-card-header">
+                                    <span>{{ name }}</span>
+                                    <span :class="getPriceClass(data.quote.change_percent)">
+                                        {{ data.quote.price.toFixed(2) }}
+                                    </span>
+                                </div>
+                            </template>
+                            <div class="stock-info">
+                                <div class="stock-info-row">
+                                    <span>开盘:</span>
+                                    <span>{{ data.quote.open.toFixed(2) }}</span>
+                                </div>
+                                <div class="stock-info-row">
+                                    <span>最高:</span>
+                                    <span class="price-up">{{ data.quote.high.toFixed(2) }}</span>
+                                </div>
+                                <div class="stock-info-row">
+                                    <span>最低:</span>
+                                    <span class="price-down">{{ data.quote.low.toFixed(2) }}</span>
+                                </div>
+                                <div class="stock-info-row">
+                                    <span>成交量:</span>
+                                    <span>{{ formatVolume(data.quote.volume) }}</span>
+                                </div>
+                                <div class="stock-info-row">
+                                    <span>涨跌幅:</span>
+                                    <span :class="getPriceClass(data.quote.change_percent)">
+                                        {{ (data.quote.change_percent * 100).toFixed(2) }}%
+                                    </span>
+                                </div>
+                            </div>
+                            <div v-if="data.anomalies && data.anomalies.length > 0" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #ebeef5;">
+                                <div 
+                                    v-for="(anomaly, idx) in data.anomalies" 
+                                    :key="idx"
+                                    :class="anomaly.level === 'high' ? 'anomaly-high' : 'anomaly-medium'"
+                                >
+                                    {{ anomaly.message }}
+                                </div>
+                            </div>
+                        </el-card>
+                    </div>
+                </div>
+                <div v-if="Object.keys(realtimeData).length === 0" class="empty-state">
+                    <p>暂无行情数据，点击上方按钮获取</p>
+                </div>
+            </el-card>
+
+            <el-card style="margin-bottom: 20px;">
+                <template #header>
+                    <span>股票新闻</span>
+                </template>
+                <div v-if="Object.keys(newsData).length > 0">
+                    <div v-for="(newsList, stockName) in newsData" :key="stockName">
+                        <div class="stock-group-title">{{ stockName }}</div>
+                        <div v-for="(news, idx) in newsList.slice(0, 5)" :key="idx" class="news-item">
+                            <div class="news-title">{{ news.title }}</div>
+                            <div class="news-meta">
+                                {{ news.publish_time }} · 来源: {{ news.source }}
+                                <a :href="news.notice_url" target="_blank">查看详情</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div v-else class="empty-state">
+                    <p>暂无新闻数据，点击上方按钮获取</p>
+                </div>
+            </el-card>
+
+            <el-card style="margin-bottom: 20px;">
+                <template #header>
+                    <div class="section-title">
+                        <span>异动记录</span>
+                        <span style="font-size: 12px; color: #909399;">最近 {{ anomalies.length }} 条</span>
+                    </div>
+                </template>
+                <div v-if="anomalies.length > 0">
+                    <el-table :data="anomalies" border>
+                        <el-table-column prop="time" label="时间" width="180"></el-table-column>
+                        <el-table-column prop="stock" label="股票" width="200"></el-table-column>
+                        <el-table-column prop="type" label="类型" width="100">
+                            <template #default="{ row }">
+                                <span :class="row.level === 'high' ? 'price-up' : 'price-down'">
+                                    {{ getAnomalyTypeName(row.type) }}
+                                </span>
+                            </template>
+                        </el-table-column>
+                        <el-table-column prop="level" label="级别" width="80">
+                            <template #default="{ row }">
+                                <el-tag :type="row.level === 'high' ? 'danger' : 'warning'" size="small">
+                                    {{ row.level === 'high' ? '高危' : '中危' }}
+                                </el-tag>
+                            </template>
+                        </el-table-column>
+                        <el-table-column prop="message" label="详情"></el-table-column>
+                    </el-table>
+                </div>
+                <div v-else class="empty-state">
+                    <p>暂无异动记录</p>
+                </div>
+            </el-card>
+
+            <el-card>
+                <template #header>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span>自选股票</span>
+                        <el-button type="primary" size="small" @click="showAddDialog = true">添加股票</el-button>
+                    </div>
+                </template>
+                <el-table :data="stocks" border>
+                    <el-table-column prop="name" label="名称" width="120"></el-table-column>
+                    <el-table-column prop="code" label="代码" width="100"></el-table-column>
+                    <el-table-column prop="market" label="市场" width="80">
+                        <template #default="{ row }">
+                            <el-tag size="small">{{ row.market === 'sh' ? '上海' : '深圳' }}</el-tag>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="操作" width="240">
+                        <template #default="{ row }">
+                            <el-button size="small" @click="fetchSingleNews(row)">新闻</el-button>
+                            <el-button size="small" type="primary" @click="fetchSingleRealtime(row)">行情</el-button>
+                            <el-button size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+                        </template>
+                    </el-table-column>
+                </el-table>
+            </el-card>
+        </div>
+
+        <el-dialog v-model="showAddDialog" title="添加自选股票" width="400px">
+            <el-form :model="addForm" label-width="80px">
+                <el-form-item label="股票代码">
+                    <el-input v-model="addForm.code" placeholder="请输入股票代码，如600183"></el-input>
+                </el-form-item>
+                <el-form-item label="股票名称">
+                    <el-input v-model="addForm.name" placeholder="请输入股票名称"></el-input>
+                </el-form-item>
+                <el-form-item label="市场">
+                    <el-select v-model="addForm.market">
+                        <el-option label="上海" value="sh"></el-option>
+                        <el-option label="深圳" value="sz"></el-option>
+                    </el-select>
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="showAddDialog = false">取消</el-button>
+                <el-button type="primary" @click="handleAdd">确定</el-button>
+            </template>
+        </el-dialog>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, onUnmounted } = Vue;
+
+        const App = {
+            setup() {
+                const stocks = ref([]);
+                const newsData = ref({});
+                const realtimeData = ref({});
+                const anomalies = ref([]);
+                const monitorStatus = ref(false);
+                const lastUpdateTime = ref('');
+                const showAddDialog = ref(false);
+                const addForm = ref({
+                    code: '',
+                    name: '',
+                    market: 'sh'
+                });
+                let refreshInterval = null;
+
+                const API_BASE = '/api';
+
+                const fetchStocks = async () => {
+                    try {
+                        const res = await fetch(API_BASE + '/stocks');
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            stocks.value = data.data;
+                        }
+                    } catch (e) {
+                        console.error('获取股票列表失败:', e);
+                    }
+                };
+
+                const fetchNews = async () => {
+                    try {
+                        const res = await fetch(API_BASE + '/stocks/news');
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            newsData.value = data.data;
+                            ElementPlus.ElMessage.success('新闻获取成功');
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('获取新闻失败');
+                    }
+                };
+
+                const fetchRealtime = async () => {
+                    try {
+                        const res = await fetch(API_BASE + '/stocks/realtime');
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            realtimeData.value = data.data;
+                            lastUpdateTime.value = new Date().toLocaleString('zh-CN');
+                        }
+                    } catch (e) {
+                        console.error('获取实时行情失败:', e);
+                    }
+                };
+
+                const fetchAnomalies = async () => {
+                    try {
+                        const res = await fetch(API_BASE + '/anomalies');
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            anomalies.value = data.data;
+                        }
+                    } catch (e) {
+                        console.error('获取异动记录失败:', e);
+                    }
+                };
+
+                const checkMonitorStatus = async () => {
+                    try {
+                        const res = await fetch(API_BASE + '/monitor/status');
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            monitorStatus.value = data.data.running;
+                        }
+                    } catch (e) {
+                        console.error('检查监控状态失败:', e);
+                    }
+                };
+
+                const toggleMonitor = async () => {
+                    try {
+                        const url = monitorStatus.value ? API_BASE + '/monitor/stop' : API_BASE + '/monitor/start';
+                        const res = await fetch(url, { method: 'POST' });
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            monitorStatus.value = !monitorStatus.value;
+                            ElementPlus.ElMessage.success(data.message);
+                        } else {
+                            ElementPlus.ElMessage.error(data.message);
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('操作失败');
+                    }
+                };
+
+                const clearAnomalies = async () => {
+                    try {
+                        await ElementPlus.ElMessageBox.confirm('确定清空所有异动记录？', '提示', {
+                            confirmButtonText: '确定',
+                            cancelButtonText: '取消',
+                            type: 'warning'
+                        });
+                        anomalies.value = [];
+                        ElementPlus.ElMessage.success('已清空');
+                    } catch (e) {
+                        // 用户取消
+                    }
+                };
+
+                const handleAdd = async () => {
+                    if (!addForm.value.code || !addForm.value.name) {
+                        ElementPlus.ElMessage.error('请填写股票代码和名称');
+                        return;
+                    }
+                    try {
+                        const res = await fetch(API_BASE + '/stocks', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(addForm.value)
+                        });
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            ElementPlus.ElMessage.success('添加成功');
+                            showAddDialog.value = false;
+                            addForm.value = { code: '', name: '', market: 'sh' };
+                            fetchStocks();
+                        } else {
+                            ElementPlus.ElMessage.error(data.message || '添加失败');
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('添加失败');
+                    }
+                };
+
+                const handleDelete = async (row) => {
+                    try {
+                        await ElementPlus.ElMessageBox.confirm(
+                            '确定删除股票 ' + row.name + '(' + row.code + ')?',
+                            '提示',
+                            { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
+                        );
+                        const res = await fetch(API_BASE + '/stocks/' + row.code + '?market=' + row.market, {
+                            method: 'DELETE'
+                        });
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            ElementPlus.ElMessage.success('删除成功');
+                            fetchStocks();
+                        } else {
+                            ElementPlus.ElMessage.error(data.message || '删除失败');
+                        }
+                    } catch (e) {
+                        // 用户取消
+                    }
+                };
+
+                const fetchSingleNews = async (row) => {
+                    try {
+                        const res = await fetch(API_BASE + '/stock/news/' + row.code + '?market=' + row.market);
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            newsData.value = {};
+                            newsData.value[row.name + '(' + row.market + row.code + ')'] = data.data;
+                            ElementPlus.ElMessage.success('已获取 ' + row.name + ' 新闻');
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('获取新闻失败');
+                    }
+                };
+
+                const fetchSingleRealtime = async (row) => {
+                    try {
+                        const res = await fetch(API_BASE + '/stock/realtime/' + row.code + '?market=' + row.market);
+                        const data = await res.json();
+                        if (data.code === 0) {
+                            realtimeData.value = {};
+                            realtimeData.value[row.name + '(' + row.market + row.code + ')'] = { quote: data.data, anomalies: [] };
+                            lastUpdateTime.value = new Date().toLocaleString('zh-CN');
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('获取行情失败');
+                    }
+                };
+
+                const getPriceClass = (percent) => {
+                    if (percent > 0) return 'price-up';
+                    if (percent < 0) return 'price-down';
+                    return 'price-flat';
+                };
+
+                const formatVolume = (volume) => {
+                    if (volume >= 100000000) return (volume / 100000000).toFixed(2) + '亿';
+                    if (volume >= 10000) return (volume / 10000).toFixed(2) + '万';
+                    return volume;
+                };
+
+                const getAnomalyTypeName = (type) => {
+                    const map = {
+                        'limit_up': '封涨停',
+                        'limit_down': '封跌停',
+                        'rapid_rise': '快速拉升',
+                        'rapid_fall': '快速下跌',
+                        'large_buy': '大单买入',
+                        'large_sell': '大单卖出',
+                        'high_turnover': '换手率异常',
+                        'volume_surge': '成交量放大',
+                    };
+                    return map[type] || type;
+                };
+
+                onMounted(() => {
+                    fetchStocks();
+                    checkMonitorStatus();
+                    fetchAnomalies();
+
+                    refreshInterval = setInterval(() => {
+                        if (monitorStatus.value) {
+                            fetchRealtime();
+                            fetchAnomalies();
+                        }
+                    }, 5000);
+                });
+
+                onUnmounted(() => {
+                    if (refreshInterval) {
+                        clearInterval(refreshInterval);
+                    }
+                });
+
+                return {
+                    stocks,
+                    newsData,
+                    realtimeData,
+                    anomalies,
+                    monitorStatus,
+                    lastUpdateTime,
+                    showAddDialog,
+                    addForm,
+                    fetchNews,
+                    fetchRealtime,
+                    toggleMonitor,
+                    clearAnomalies,
+                    fetchSingleNews,
+                    fetchSingleRealtime,
+                    handleAdd,
+                    handleDelete,
+                    getPriceClass,
+                    formatVolume,
+                    getAnomalyTypeName,
+                };
+            }
+        };
+
+        const app = createApp(App);
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+dingtalk:
+  webhook: your_webhook_url
+email:
+  password: your_app_password
+  receivers:
+  - receiver@example.com
+  sender: your_email@qq.com
+  smtp_host: smtp.qq.com
+  smtp_port: 587
+feishu:
+  webhook: your_webhook_url
+push:
+  enabled: true
+  method: console
+schedule:
+  hour: 8
+  minute: 30
+sprite:
+  enabled: true
+  interval: 5
+  large_order_threshold: 5000000  # 大单交易阈值（元）
+  rapid_change_threshold: 3  # 快速涨跌阈值（百分比）
+  turnover_threshold: 15  # 换手率异常阈值（百分比）
+  
+logging:
+  level: INFO  # 日志级别: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  max_size: 10  # 单个日志文件最大大小（MB）
+  backup_count: 5  # 保留的日志文件数量
+stocks:
+- code: '600183'
+  market: sh
+  name: 生益科技
+- code: '000001'
+  market: sh
+  name: 平安银行
+- code: '600519'
+  market: sh
+  name: 贵州茅台
+- code: 000858
+  market: sz
+  name: 五粮液
+- code: '000002'
+  market: sz
+  name: 万科A
+- code: '600036'
+  market: sz
+  name: 招商银行
+telegram:
+  bot_token: your_bot_token
+  chat_id: your_chat_id
+wechat:
+  webhook: your_wechat_webhook_url
+wechat_mp:
+  app_id: your_app_id
+  app_secret: your_app_secret
+  openids:
+  - user_openid1
+  template_id: your_template_id
